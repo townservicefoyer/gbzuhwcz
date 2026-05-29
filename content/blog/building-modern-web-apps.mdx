@@ -1,0 +1,348 @@
+---
+title: Building Modern Web Apps with Next.js
+description: A comprehensive guide to building modern web applications using Next.js 13, React Server Components, and the new App Router.
+image: /images/blog/blog-post-1.jpg
+date: "2023-04-15"
+authors:
+  - shadcn
+---
+
+Next.js 13 introduced a paradigm shift in how we build web applications. With the new App Router, React Server Components, and streaming capabilities, developers can create faster, more efficient applications.
+
+In this post, we'll explore the key concepts and patterns for building modern web apps.
+
+## Getting Started with the App Router
+
+The App Router is a new routing system built on top of React Server Components. It provides a more intuitive way to define routes using the file system.
+
+### File-Based Routing
+
+The new `app` directory uses a convention-based approach:
+
+```typescript
+// app/page.tsx - The home page
+export default function HomePage() {
+  return <h1>Welcome to my app</h1>
+}
+
+// app/blog/[slug]/page.tsx - Dynamic blog post pages
+interface Props {
+  params: { slug: string }
+}
+
+export default function BlogPost({ params }: Props) {
+  return <article>Post: {params.slug}</article>
+}
+```
+
+### Layouts and Nested Layouts
+
+Layouts allow you to share UI between routes. A layout wraps child routes and preserves state during navigation:
+
+```tsx
+// app/layout.tsx
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  )
+}
+```
+
+## Server Components vs Client Components
+
+One of the most important concepts in Next.js 13 is the distinction between Server and Client Components.
+
+### Server Components
+
+By default, all components in the `app` directory are Server Components. They run on the server and have several benefits:
+
+- **Zero bundle size**: Server Components are not included in the client JavaScript bundle
+- **Direct database access**: You can query your database directly in components
+- **Automatic code splitting**: Only the necessary code is sent to the client
+
+```typescript
+// This is a Server Component by default
+import { db } from "@/lib/db"
+
+async function PostList() {
+  const posts = await db.post.findMany()
+
+  return (
+    <ul>
+      {posts.map((post) => (
+        <li key={post.id}>{post.title}</li>
+      ))}
+    </ul>
+  )
+}
+```
+
+### Client Components
+
+When you need interactivity, event listeners, or browser APIs, use Client Components with the `"use client"` directive:
+
+```typescript
+"use client"
+
+import { useState } from "react"
+
+export function Counter() {
+  const [count, setCount] = useState(0)
+
+  return (
+    <button onClick={() => setCount(count + 1)}>
+      Count: {count}
+    </button>
+  )
+}
+```
+
+## Data Fetching Patterns
+
+Next.js 13 simplifies data fetching with native `fetch` support and automatic caching.
+
+### Fetching Data on the Server
+
+Server Components can use `async`/`await` directly:
+
+```typescript
+async function getUser(id: string) {
+  const res = await fetch(`https://api.example.com/users/${id}`, {
+    next: { revalidate: 3600 }, // Revalidate every hour
+  })
+
+  if (!res.ok) throw new Error("Failed to fetch user")
+  return res.json()
+}
+
+export default async function UserProfile({
+  params,
+}: {
+  params: { id: string }
+}) {
+  const user = await getUser(params.id)
+
+  return (
+    <div>
+      <h1>{user.name}</h1>
+      <p>{user.email}</p>
+    </div>
+  )
+}
+```
+
+### Parallel Data Fetching
+
+To avoid request waterfalls, fetch data in parallel:
+
+```typescript
+async function Dashboard() {
+  // Start both requests simultaneously
+  const postsPromise = getPosts()
+  const analyticsPromise = getAnalytics()
+
+  // Wait for both to resolve
+  const [posts, analytics] = await Promise.all([
+    postsPromise,
+    analyticsPromise,
+  ])
+
+  return (
+    <div>
+      <PostList posts={posts} />
+      <AnalyticsChart data={analytics} />
+    </div>
+  )
+}
+```
+
+## Styling with Tailwind CSS
+
+Tailwind CSS is the recommended styling solution for Next.js applications. It provides utility-first CSS classes that compose well.
+
+### Configuration
+
+A typical `tailwind.config.js` for a Next.js 13 project:
+
+```javascript
+/** @type {import('tailwindcss').Config} */
+module.exports = {
+  content: [
+    "./app/**/*.{ts,tsx}",
+    "./components/**/*.{ts,tsx}",
+  ],
+  theme: {
+    extend: {
+      colors: {
+        border: "hsl(var(--border))",
+        background: "hsl(var(--background))",
+        foreground: "hsl(var(--foreground))",
+      },
+    },
+  },
+  plugins: [require("@tailwindcss/typography")],
+}
+```
+
+### Component Styling
+
+Combine Tailwind with `class-variance-authority` for reusable component variants:
+
+```typescript
+import { cva, type VariantProps } from "class-variance-authority"
+import { cn } from "@/lib/utils"
+
+const buttonVariants = cva(
+  "inline-flex items-center rounded-md font-medium transition-colors",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        outline: "border border-input hover:bg-accent",
+        ghost: "hover:bg-accent hover:text-accent-foreground",
+      },
+      size: {
+        default: "h-10 px-4 py-2",
+        sm: "h-9 px-3",
+        lg: "h-11 px-8",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+      size: "default",
+    },
+  }
+)
+```
+
+## Authentication with NextAuth.js
+
+NextAuth.js provides a complete authentication solution for Next.js applications.
+
+### Setting Up Providers
+
+```typescript
+import NextAuth from "next-auth"
+import GithubProvider from "next-auth/providers/github"
+import { PrismaAdapter } from "@next-auth/prisma-adapter"
+import { db } from "@/lib/db"
+
+export const authOptions = {
+  adapter: PrismaAdapter(db),
+  providers: [
+    GithubProvider({
+      clientId: process.env.GITHUB_CLIENT_ID!,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET!,
+    }),
+  ],
+  callbacks: {
+    async session({ token, session }) {
+      if (token) {
+        session.user.id = token.id
+        session.user.name = token.name
+        session.user.email = token.email
+      }
+      return session
+    },
+  },
+}
+```
+
+## Database with Prisma
+
+Prisma provides a type-safe ORM for working with databases in Next.js applications.
+
+### Schema Definition
+
+```prisma
+model Post {
+  id        String   @id @default(cuid())
+  title     String
+  content   Json?
+  published Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  authorId  String
+
+  author User @relation(fields: [authorId], references: [id])
+}
+```
+
+### Querying Data
+
+```typescript
+import { db } from "@/lib/db"
+
+// Create a new post
+const post = await db.post.create({
+  data: {
+    title: "My First Post",
+    content: { blocks: [] },
+    authorId: user.id,
+  },
+})
+
+// Find posts with pagination
+const posts = await db.post.findMany({
+  where: { published: true },
+  orderBy: { createdAt: "desc" },
+  take: 10,
+  skip: 0,
+  include: { author: true },
+})
+```
+
+## Performance Optimization
+
+### Image Optimization
+
+Next.js provides built-in image optimization with the `Image` component:
+
+```tsx
+import Image from "next/image"
+
+export function Avatar({ src, alt }: { src: string; alt: string }) {
+  return (
+    <Image
+      src={src}
+      alt={alt}
+      width={40}
+      height={40}
+      className="rounded-full"
+    />
+  )
+}
+```
+
+### Streaming and Suspense
+
+Use React Suspense to progressively render content:
+
+```tsx
+import { Suspense } from "react"
+
+export default function Dashboard() {
+  return (
+    <div>
+      <h1>Dashboard</h1>
+      <Suspense fallback={<Loading />}>
+        <SlowComponent />
+      </Suspense>
+    </div>
+  )
+}
+```
+
+## Conclusion
+
+Next.js 13 represents a major step forward for web development. The combination of Server Components, the App Router, and streaming makes it possible to build applications that are both fast and maintainable.
+
+The ecosystem around Next.js continues to grow, with tools like Prisma, NextAuth.js, and Tailwind CSS providing excellent developer experiences.
+
+Start building your next project with these patterns and see the difference they make.
